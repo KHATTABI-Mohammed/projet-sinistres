@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 560" font-family="Segoe UI,Arial" font-size="13"><rect width="1120" height="560" fill="white"/>
+<defs><marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555"/></marker></defs>
+<text x="40" y="30" font-size="18" font-weight="bold">Source OLTP assurance_src (3NF) : schéma relationnel</text>
+<rect x="40" y="200" width="220" height="92" rx="6" fill="#fff" stroke="#2b5d9b" stroke-width="1.5"/>
+<rect x="40" y="200" width="220" height="26" rx="6" fill="#2b5d9b"/><text x="50" y="218" fill="white" font-weight="bold">agence</text>
+<text x="50" y="241" fill="#222">agence_id PK</text>
+<text x="50" y="263" fill="#222">nom</text>
+<text x="50" y="285" fill="#b45309">agence_parent_id FK→agence</text>
+<rect x="310" y="60" width="220" height="158" rx="6" fill="#fff" stroke="#2b5d9b" stroke-width="1.5"/>
+<rect x="310" y="60" width="220" height="26" rx="6" fill="#2b5d9b"/><text x="320" y="78" fill="white" font-weight="bold">client</text>
+<text x="320" y="101" fill="#222">client_id PK</text>
+<text x="320" y="123" fill="#222">nom</text>
+<text x="320" y="145" fill="#222">email</text>
+<text x="320" y="167" fill="#222">ville</text>
+<text x="320" y="189" fill="#b45309">agence_id FK→agence</text>
+<text x="320" y="211" fill="#222">updated_at</text>
+<rect x="580" y="60" width="220" height="180" rx="6" fill="#fff" stroke="#2b5d9b" stroke-width="1.5"/>
+<rect x="580" y="60" width="220" height="26" rx="6" fill="#2b5d9b"/><text x="590" y="78" fill="white" font-weight="bold">contrat</text>
+<text x="590" y="101" fill="#222">contrat_id PK</text>
+<text x="590" y="123" fill="#b45309">client_id FK→client</text>
+<text x="590" y="145" fill="#222">type_contrat</text>
+<text x="590" y="167" fill="#222">prime_annuelle</text>
+<text x="590" y="189" fill="#222">date_debut</text>
+<text x="590" y="211" fill="#222">statut</text>
+<text x="590" y="233" fill="#222">updated_at</text>
+<rect x="850" y="60" width="220" height="224" rx="6" fill="#fff" stroke="#2b5d9b" stroke-width="1.5"/>
+<rect x="850" y="60" width="220" height="26" rx="6" fill="#2b5d9b"/><text x="860" y="78" fill="white" font-weight="bold">sinistre</text>
+<text x="860" y="101" fill="#222">sinistre_id PK</text>
+<text x="860" y="123" fill="#b45309">contrat_id FK→contrat</text>
+<text x="860" y="145" fill="#222">date_survenance</text>
+<text x="860" y="167" fill="#222">date_declaration</text>
+<text x="860" y="189" fill="#222">date_expertise</text>
+<text x="860" y="211" fill="#222">date_reglement</text>
+<text x="860" y="233" fill="#222">statut</text>
+<text x="860" y="255" fill="#222">montant_estime</text>
+<text x="860" y="277" fill="#222">updated_at</text>
+<rect x="850" y="400" width="220" height="114" rx="6" fill="#fff" stroke="#2b5d9b" stroke-width="1.5"/>
+<rect x="850" y="400" width="220" height="26" rx="6" fill="#2b5d9b"/><text x="860" y="418" fill="white" font-weight="bold">paiement</text>
+<text x="860" y="441" fill="#222">paiement_id PK</text>
+<text x="860" y="463" fill="#b45309">sinistre_id FK→sinistre</text>
+<text x="860" y="485" fill="#222">date_paiement</text>
+<text x="860" y="507" fill="#222">montant</text>
+<path d="M260,281.0 h25 v-30 h-25" fill="none" stroke="#555" marker-end="url(#a)"/>
+<path d="M310,185.0 L260,237.0" fill="none" stroke="#555" marker-end="url(#a)"/>
+<path d="M580,119.0 L530,97.0" fill="none" stroke="#555" marker-end="url(#a)"/>
+<path d="M850,119.0 L800,97.0" fill="none" stroke="#555" marker-end="url(#a)"/>
+<path d="M960.0,400 " />
+<path d="M960.0,400 V284" fill="none" stroke="#555" marker-end="url(#a)"/>
+<text x="40" y="540" fill="#555">Flèche = clé étrangère (plusieurs → un). Chaque information est stockée à un seul endroit.</text></svg>

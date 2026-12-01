@@ -1,0 +1,40 @@
+// Schéma relationnel de la source OLTP (3NF) - à coller sur https://dbdiagram.io
+Table agence {
+  agence_id int [pk]
+  nom varchar(100) [not null]
+  agence_parent_id int [ref: > agence.agence_id, note: 'NULL = région']
+}
+Table client {
+  client_id int [pk, increment]
+  nom varchar(100) [not null]
+  email varchar(150)
+  ville varchar(80)
+  agence_id int [not null, ref: > agence.agence_id]
+  updated_at datetime2 [not null]
+}
+Table contrat {
+  contrat_id int [pk, increment]
+  client_id int [not null, ref: > client.client_id]
+  type_contrat varchar(30) [not null, note: 'AUTO, HABITATION, SANTE']
+  prime_annuelle decimal(10,2) [not null]
+  date_debut date [not null]
+  statut varchar(20) [not null, note: 'ACTIF, RESILIE']
+  updated_at datetime2 [not null]
+}
+Table sinistre {
+  sinistre_id int [pk, increment]
+  contrat_id int [not null, ref: > contrat.contrat_id]
+  date_survenance date [not null]
+  date_declaration date [not null]
+  date_expertise date
+  date_reglement date
+  statut varchar(20) [not null, note: 'DECLARE, EXPERTISE, REGLE, REFUSE']
+  montant_estime decimal(12,2)
+  updated_at datetime2 [not null]
+}
+Table paiement {
+  paiement_id int [pk, increment]
+  sinistre_id int [not null, ref: > sinistre.sinistre_id]
+  date_paiement date [not null]
+  montant decimal(12,2) [not null]
+}
