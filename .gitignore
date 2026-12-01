@@ -17,3 +17,6 @@ powerbi/*.pbix.bak
 # Divers
 .ipynb_checkpoints/
 .DS_Store
+
+# Projet SQL créé par l'extension VS Code (inutile ici)
+/projet-sinistres/
