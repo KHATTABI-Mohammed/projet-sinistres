@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Fichiers d'extraction locaux (déposés ensuite dans Databricks)
+landing/
+*.parquet
+
+# Power BI : le .pbix est commité, pas les caches
+powerbi/*.pbix.bak
+
+# Divers
+.ipynb_checkpoints/
+.DS_Store

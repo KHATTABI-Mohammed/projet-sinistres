@@ -1,0 +1,19 @@
+# SQL Server 2022 Developer : base source OLTP + CDC
+# Lancement : docker compose up -d
+# Le mot de passe est lu dans le fichier .env (jamais commité)
+services:
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: sqlserver
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: "Developer"
+      MSSQL_SA_PASSWORD: "${MSSQL_SA_PASSWORD}"
+      MSSQL_AGENT_ENABLED: "true"   # indispensable : le CDC repose sur SQL Server Agent
+    ports:
+      - "1433:1433"
+    volumes:
+      - mssql_data:/var/opt/mssql   # les données survivent à un redémarrage du conteneur
+
+volumes:
+  mssql_data:
