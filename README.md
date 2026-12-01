@@ -8,8 +8,8 @@ SQL Server 2022 (Docker) · Python 3.11 · Databricks Free Edition (Spark, Delta
 
 ## Avancement
 - [x] Étape 0 : environnement et dépôt
-- [ ] Étape 1 : source OLTP SQL Server
-- [ ] Étape 2 : simulateur d'activité
+- [x] Étape 1 : source OLTP SQL Server
+- [x] Étape 2 : simulateur d'activité
 - [ ] Étape 3 : CDC et Bronze
 - [ ] Étape 4 : Silver et quarantaine
 - [ ] Étape 5 : Gold en étoile (SCD2, CDF)
@@ -25,3 +25,10 @@ docker compose up -d          # SQL Server + Agent
 pip install -r requirements.txt
 ```
 (La suite sera complétée étape par étape.)
+
+## Simulateur (étape 2)
+```bash
+python -m venv .venv && .venv/Scripts/activate && pip install -r requirements.txt
+python simulateur/generer_donnees.py     # charge initiale, une seule fois
+python simulateur/simuler_activite.py    # une « journée » d'activité
+```
