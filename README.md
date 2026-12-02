@@ -11,7 +11,7 @@ SQL Server 2022 (Docker) · Python 3.11 · Databricks Free Edition (Spark, Delta
 - [x] Étape 1 : source OLTP SQL Server
 - [x] Étape 2 : simulateur d'activité
 - [x] Étape 3 : CDC et Bronze (extraction en Parquet, instantané + changements)
-- [ ] Étape 4 : Silver et quarantaine
+- [x] Étape 4 : Silver et quarantaine
 - [ ] Étape 5 : Gold en étoile (SCD2, CDF)
 - [ ] Étape 6 : streaming des déclarations
 - [ ] Étape 7 : orchestration et idempotence

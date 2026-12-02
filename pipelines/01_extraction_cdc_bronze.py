@@ -79,7 +79,8 @@ def ecrire_bronze(df: pd.DataFrame, table: str, debut_hex: str) -> str:
     dossier = LANDING / table
     dossier.mkdir(parents=True, exist_ok=True)
     nom = f"{table}_{debut_hex}.parquet"
-    df.to_parquet(dossier / nom, index=False)
+    # Spark ne lit pas les horodatages en nanosecondes (défaut de pandas) : on écrit en microsecondes
+    df.to_parquet(dossier / nom, index=False, coerce_timestamps="us", allow_truncated_timestamps=True)
     envoyer_vers_databricks(dossier / nom, table, nom)
     return nom
 
