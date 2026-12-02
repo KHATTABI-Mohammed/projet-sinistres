@@ -15,5 +15,20 @@ services:
     volumes:
       - mssql_data:/var/opt/mssql   # les données survivent à un redémarrage du conteneur
 
+  # Spark + Delta Lake (couches Bronze / Silver / Gold). Ne démarre pas avec `docker compose up -d`.
+  # Lancer un script :  docker compose run --rm spark python pipelines/02_bronze_vers_silver.py
+  spark:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.spark
+    profiles: ["spark"]
+    working_dir: /work
+    environment:
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - .:/work                  # le projet : scripts, landing/ (entrée) et lakehouse/ (sortie)
+      - ivy_cache:/root/.ivy2    # cache des jars Delta téléchargés une seule fois
+
 volumes:
   mssql_data:
+  ivy_cache:

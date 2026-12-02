@@ -1,0 +1,11 @@
+# Spark + Delta Lake en local : l'équivalent de Databricks pour ce projet.
+# Delta 4.0 va avec Spark 4.0 (les versions doivent correspondre).
+FROM python:3.11-slim-bookworm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends openjdk-17-jre-headless procps \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir pyspark==4.0.0 delta-spark==4.0.0 pandas pyarrow
+
+WORKDIR /work

@@ -20,3 +20,9 @@ powerbi/*.pbix.bak
 
 # Projet SQL créé par l'extension VS Code (inutile ici)
 /projet-sinistres/
+
+# Lakehouse local (tables Delta) et checkpoints : régénérables
+lakehouse/
+spark-warehouse/
+metastore_db/
+derby.log
