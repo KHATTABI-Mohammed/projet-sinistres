@@ -19,6 +19,8 @@ from io import BytesIO
 from pathlib import Path
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "simulateur"))
 from db import RACINE, connexion  # noqa: E402  (module partagé avec le simulateur)
@@ -71,7 +73,24 @@ def changements(cur, table, debut: bytes, fin: bytes) -> pd.DataFrame:
     return df
 
 
-def ecrire_bronze(df: pd.DataFrame, table: str, debut_hex: str) -> str:
+def types_decimaux(cur, table) -> dict:
+    """Précision et échelle des colonnes DECIMAL déclarées dans SQL Server : {colonne: (précision, échelle)}."""
+    cur.execute("SELECT COLUMN_NAME, NUMERIC_PRECISION, NUMERIC_SCALE FROM INFORMATION_SCHEMA.COLUMNS "
+                "WHERE TABLE_SCHEMA = 'dbo' AND TABLE_NAME = ? AND DATA_TYPE = 'decimal'", table)
+    return {nom: (int(p), int(e)) for nom, p, e in cur.fetchall()}
+
+
+def ecrire_parquet(df: pd.DataFrame, chemin: Path, decimaux: dict):
+    """Écrit le Parquet avec les types EXACTS de la source. Sans cela pandas déduit la précision des montants
+    d'après les valeurs vues (decimal(7,2)) : un montant plus grand plus tard casserait le chargement."""
+    schema = pa.Schema.from_pandas(df, preserve_index=False)
+    champs = [pa.field(f.name, pa.decimal128(*decimaux[f.name])) if f.name in decimaux else f for f in schema]
+    table = pa.Table.from_pandas(df, schema=pa.schema(champs), preserve_index=False)
+    # Spark ne lit pas les horodatages en nanosecondes (défaut de pandas) : on écrit en microsecondes
+    pq.write_table(table, chemin, coerce_timestamps="us", allow_truncated_timestamps=True)
+
+
+def ecrire_bronze(df: pd.DataFrame, table: str, debut_hex: str, decimaux: dict) -> str:
     """Écrit le Parquet. Nom du fichier = LSN de début : relancer la même plage ÉCRASE le fichier (pas de doublon)."""
     df["op"] = df["operation"].map({2: "I", 4: "U", 1: "D"})
     df["_ingestion_ts"] = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -79,8 +98,7 @@ def ecrire_bronze(df: pd.DataFrame, table: str, debut_hex: str) -> str:
     dossier = LANDING / table
     dossier.mkdir(parents=True, exist_ok=True)
     nom = f"{table}_{debut_hex}.parquet"
-    # Spark ne lit pas les horodatages en nanosecondes (défaut de pandas) : on écrit en microsecondes
-    df.to_parquet(dossier / nom, index=False, coerce_timestamps="us", allow_truncated_timestamps=True)
+    ecrire_parquet(df, dossier / nom, decimaux)
     envoyer_vers_databricks(dossier / nom, table, nom)
     return nom
 
@@ -121,7 +139,7 @@ def extraire_vers_bronze(conn, table) -> int:
         genre = "changements"
 
     if len(df):
-        nom = ecrire_bronze(df, table, debut_hex)
+        nom = ecrire_bronze(df, table, debut_hex, types_decimaux(cur, table))
         print(f"  {table:9s} {len(df):>6} lignes ({genre}) -> {nom}")
     else:
         print(f"  {table:9s} aucun changement")
@@ -131,11 +149,26 @@ def extraire_vers_bronze(conn, table) -> int:
     return len(df)
 
 
+def extraire_reference(conn, table):
+    """Table de référence non suivie par le CDC (ex. agence : 5 lignes quasi fixes) : copie complète à chaque passage.
+    Le fichier porte toujours le même nom, donc la copie remplace la précédente (idempotent)."""
+    cur = conn.cursor()
+    cur.execute(f"SELECT * FROM dbo.{table}")
+    colonnes = [c[0] for c in cur.description]
+    df = pd.DataFrame.from_records(cur.fetchall(), columns=colonnes)
+    df["_ingestion_ts"] = datetime.now(timezone.utc).replace(tzinfo=None)
+    dossier = LANDING / table
+    dossier.mkdir(parents=True, exist_ok=True)
+    ecrire_parquet(df, dossier / f"{table}.parquet", types_decimaux(cur, table))
+    print(f"  {table:9s} {len(df):>6} lignes (référence, copie complète)")
+
+
 def main():
     conn = connexion()
     print("Extraction CDC vers Bronze")
     total = sum(extraire_vers_bronze(conn, t) for t in TABLES)
     print(f"Total : {total} lignes écrites")
+    extraire_reference(conn, "agence")
     conn.close()
 
 
