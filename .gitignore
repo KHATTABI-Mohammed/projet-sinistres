@@ -27,3 +27,6 @@ spark-warehouse/
 metastore_db/
 derby.log
 tests/_empreintes/
+powerbi/data/
+powerbi/Sinistres.*/
+powerbi/Sinistres.pbip

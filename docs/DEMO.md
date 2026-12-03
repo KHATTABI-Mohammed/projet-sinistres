@@ -79,6 +79,14 @@ Dans VS Code, exécuter `sql/03_vues_securisees.sql` : un utilisateur de test ne
 `dbo.v_sinistre_analyse`, qui ne contient ni nom ni e-mail. Puis `sql/04_requetes_avancees.sql` : arbre des agences (CTE récursive),
 requêtes de contrôle de la qualité des données et classement par agence (fonctions de fenêtre).
 
+## 10. Le rapport Power BI
+```powershell
+.venv\Scripts\python.exe pipelines\run_pipeline.py --export-powerbi
+.venv\Scripts\python.exe powerbi\generer_projet.py
+```
+Ouvrir `powerbi\Sinistres.pbip`, cliquer sur **Actualiser**. Page « Clients et historique » : un client qui a déménagé
+apparaît avec deux versions, et chaque sinistre est compté dans la ville où habitait le client le jour de la déclaration.
+
 ---
 
 ## Les trois phrases à retenir

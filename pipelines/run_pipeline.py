@@ -3,6 +3,7 @@
     python pipelines/run_pipeline.py                 # chaîne complète
     python pipelines/run_pipeline.py --simuler       # + une journée d'activité simulée avant l'extraction
     python pipelines/run_pipeline.py --sans-controles
+    python pipelines/run_pipeline.py --export-powerbi   # + export de Gold en Parquet pour Power BI
 
 Chaque étape est enregistrée dans la table dbo.pipeline_runs (SQL Server) : qui, quand, durée, statut, erreur.
 """
@@ -27,6 +28,7 @@ ETAPES = {
     "silver":       SPARK + ["pipelines/02_bronze_vers_silver.py"],
     "gold":         SPARK + ["pipelines/03_silver_vers_gold.py"],
     "controles":    SPARK + ["tests/verif_gold.py"],
+    "export":       SPARK + ["pipelines/04_export_powerbi.py"],
 }
 
 DDL = """
@@ -80,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--simuler", action="store_true", help="simule d'abord de l'activité dans la source")
     parser.add_argument("--sans-controles", action="store_true")
+    parser.add_argument("--export-powerbi", action="store_true", help="exporte Gold en Parquet (dossier powerbi/data)")
     args = parser.parse_args()
 
     conn = connexion()
@@ -89,6 +92,8 @@ def main():
     plan = (["simulation"] if args.simuler else []) + ["extraction", "bronze", "silver", "gold"]
     if not args.sans_controles:
         plan.append("controles")
+    if args.export_powerbi:
+        plan.append("export")
 
     run_id = uuid.uuid4().hex[:8]
     print(f"Exécution {run_id} démarrée à {datetime.now():%H:%M:%S} : {' -> '.join(plan)}")

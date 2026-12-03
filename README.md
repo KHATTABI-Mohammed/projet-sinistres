@@ -82,7 +82,8 @@ Chaque étape ne traite que le **nouveau**, grâce à son propre marqueur :
 - [x] Étape 7 (partie 1) : orchestrateur `run_pipeline.py` et table de suivi `dbo.pipeline_runs`
 - [x] Étape 7 (partie 2) : tests d'idempotence (rerun à vide, panne dans Gold, reconstruction depuis Bronze) : tous OK
 - [x] Étape 8 : SQL avancé (vue sécurisée avec DENY, CTE récursive, requêtes de contrôle, fonctions de fenêtre)
-- [ ] Étape 9 : Power BI
+- [x] Étape 9 : Power BI (modèle en étoile, 10 mesures DAX, 4 pages de rapport)
+- [x] Étape 10 : README et démo (captures du rapport à ajouter dans `docs/images/`)
 - [ ] Étape 6 : streaming des déclarations (optionnel)
 
 ## Lancer le projet
@@ -95,16 +96,37 @@ docker compose up -d                         # SQL Server + SQL Server Agent
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 
-# base source + CDC (à exécuter dans le conteneur, voir sql/)
-docker cp sql/01_source_oltp.sql sqlserver:/tmp/
-docker cp sql/02_enable_cdc.sql  sqlserver:/tmp/
-# puis exécuter les deux scripts avec sqlcmd (ou depuis VS Code / Azure Data Studio)
+# 1. Base source puis CDC : les scripts SQL sont copiés dans le conteneur et exécutés avec sqlcmd
+$pw = (Get-Content .env | Select-String '^MSSQL_SA_PASSWORD=').ToString().Split('=', 2)[1]
+docker cp sql/01_source_oltp.sql sqlserver:/tmp/01_source_oltp.sql
+docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $pw -b -i /tmp/01_source_oltp.sql
+docker cp sql/02_enable_cdc.sql sqlserver:/tmp/02_enable_cdc.sql
+docker exec sqlserver /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $pw -b -i /tmp/02_enable_cdc.sql
 
-.venv\Scripts\python.exe simulateur\generer_donnees.py     # charge initiale, une seule fois
-.venv\Scripts\python.exe pipelines\run_pipeline.py --simuler   # une journée d'activité + toute la chaîne
+# 2. Données de départ puis toute la chaîne (la 1re exécution construit l'image Spark : quelques minutes)
+.venv\Scripts\python.exe simulateur\generer_donnees.py          # charge initiale, une seule fois
+.venv\Scripts\python.exe pipelines\run_pipeline.py --simuler --export-powerbi
 ```
 
+> Attention : `01_source_oltp.sql` **supprime et recrée** la base `assurance_src`. Ne le relancez pas une fois le CDC en service.
+> Les scripts `sql/03_vues_securisees.sql` et `sql/04_requetes_avancees.sql` s'exécutent de la même façon (vue sécurisée avec `DENY`, requêtes avancées).
+
 Le scénario de démonstration complet est dans **[docs/DEMO.md](docs/DEMO.md)**.
+
+## Power BI
+
+Power BI Desktop ne lit pas les tables Delta d'un dossier local : Gold est donc exporté en Parquet, puis un projet Power BI (format PBIP) est généré.
+
+```powershell
+.venv\Scripts\python.exe pipelines\run_pipeline.py --export-powerbi      # ou : docker compose --profile spark run --rm spark python pipelines/04_export_powerbi.py
+.venv\Scripts\python.exe powerbi\generer_projet.py                       # crée powerbi/Sinistres.pbip
+# ouvrir powerbi\Sinistres.pbip dans Power BI Desktop, puis « Actualiser »
+```
+
+- **Modèle** : les 5 tables de Gold, 7 relations. La date de déclaration est la relation active ; survenance, expertise et règlement sont des relations inactives activées par `USERELATIONSHIP` dans les mesures (rôles de la dimension date).
+- **10 mesures DAX** : nombre de sinistres, montants estimé et payé, taux de règlement, délais moyens, coût moyen, sinistres réglés ou survenus par leur date propre, clients ayant déménagé.
+- **4 pages** : vue d'ensemble, agences et régions, délais, clients et historique (SCD2 : un sinistre est rattaché à la ville du client *au moment de la déclaration*).
+- Le projet généré et les Parquet ne sont pas versionnés (le chemin du dossier de données est local) : les deux scripts suffisent à les recréer.
 
 ## Organisation du dépôt
 
@@ -112,6 +134,7 @@ Le scénario de démonstration complet est dans **[docs/DEMO.md](docs/DEMO.md)**
 sql/                 scripts SQL : base source, CDC, vue sécurisée (DENY), requêtes avancées
 simulateur/          génération de données et simulation d'activité quotidienne
 pipelines/           extraction CDC, Bronze, Silver, Gold, orchestrateur, règles de qualité
+powerbi/             export de Gold et générateur du projet Power BI (modèle, mesures, pages)
 tests/               contrôles d'intégrité Gold, tests d'idempotence, démonstrations
 docs/                schéma relationnel, guide de démonstration
 docker/              image Spark (Python + Java + PySpark + Delta)
