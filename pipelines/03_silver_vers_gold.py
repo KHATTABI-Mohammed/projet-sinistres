@@ -12,9 +12,12 @@ Tables produites :
 
     docker compose --profile spark run --rm spark python pipelines/03_silver_vers_gold.py
 """
+import os
+
 from delta.tables import DeltaTable
 from pyspark.sql import Window, functions as F
 
+from qualite import separer_valides_rejetees
 from spark_session import LANDING, chemin, get_spark
 
 DATE_DEBUT_INITIALE = "1900-01-01"    # début de la 1re version d'un client : il existait déjà avant nous
@@ -103,6 +106,50 @@ def charger_dim_agence(spark):
 
 
 # ------------------------------------------------------------------ dim_client en SCD2
+def versions_client(spark, touches):
+    """Historique SCD2 des clients `touches`, recalculé depuis TOUT l'historique de Bronze.
+
+    Le CDF de Silver dit QUELS clients ont changé ; Bronze (qui garde chaque changement) dit COMMENT ils ont changé.
+    Le résultat ne dépend que de Bronze : on peut donc reconstruire la dimension, déménagements compris, à l'identique.
+    Une version commence quand (ville, agence) change ; la clé de substitution est déterministe : client_id * 100 + n°.
+    """
+    brut = spark.read.format("delta").load(chemin("bronze", "client_cdc")).join(touches, "client_id", "left_semi")
+    valides, _ = separer_valides_rejetees("client", brut)            # mêmes règles qu'en Silver
+    valides = valides.withColumn("ordre", F.concat("lsn", "seqval"))   # texte de largeur fixe : ordre alphabétique = chronologique
+
+    suppressions = (valides.filter("op = 'D'").groupBy("client_id")
+                    .agg(F.max("ordre").alias("suppr_ordre"), F.max_by(F.to_date("change_ts"), "ordre").alias("suppr_date")))
+
+    evenements = (valides.filter("op <> 'D'")
+                  .withColumn("hash_diff", F.sha2(F.concat_ws("|", F.col("ville"), F.col("agence_id").cast("string")), 256)))
+    w = Window.partitionBy("client_id").orderBy("ordre")
+    evenements = (evenements
+                  .withColumn("debut_version", (F.lag("hash_diff").over(w).isNull()
+                                                | (F.lag("hash_diff").over(w) != F.col("hash_diff"))).cast("int"))
+                  .withColumn("no_version", F.sum("debut_version").over(w.rowsBetween(Window.unboundedPreceding, 0))))
+
+    versions = (evenements.groupBy("client_id", "no_version").agg(
+        F.min_by("updated_at", "ordre").alias("debut_ts"),
+        F.max("ordre").alias("fin_ordre"),
+        # attributs de la version = ceux du dernier changement de la période (nom et e-mail non suivis : mis à jour sur place)
+        *[F.max_by(c, "ordre").alias(c) for c in ("nom", "email", "ville", "agence_id", "hash_diff")]))
+
+    wv = Window.partitionBy("client_id").orderBy("no_version")
+    versions = (versions
+                .withColumn("date_debut", F.when(F.col("no_version") == 1, F.lit(DATE_DEBUT_INITIALE).cast("date"))
+                                           .otherwise(F.to_date("debut_ts")))
+                .withColumn("suivante", F.lead("date_debut").over(wv))
+                .join(suppressions, "client_id", "left"))
+    derniere = F.col("suivante").isNull()
+    supprime = derniere & F.col("suppr_ordre").isNotNull() & (F.col("suppr_ordre") > F.col("fin_ordre"))
+    date_fin = (F.when(~derniere, F.col("suivante")).when(supprime, F.col("suppr_date"))
+                 .otherwise(F.lit(DATE_FIN_OUVERTE).cast("date")))
+    return versions.select(
+        (F.col("client_id") * 100 + F.col("no_version")).cast("int").alias("client_sk"),
+        "client_id", "nom", "email", "ville", "agence_id", "date_debut", date_fin.alias("date_fin"),
+        (derniere & ~supprime).cast("int").alias("est_actuel"), "hash_diff")
+
+
 def charger_dim_client(spark):
     (DeltaTable.createIfNotExists(spark).location(chemin("gold", "dim_client"))
         .addColumn("client_sk", "INT").addColumn("client_id", "BIGINT").addColumn("nom", "STRING")
@@ -113,42 +160,14 @@ def charger_dim_client(spark):
     if cdf is None:
         print("  dim_client   rien de nouveau")
         return
-    ch = dernier_changement(cdf, "client_id")
-    supprimes = ch.filter("_change_type = 'delete'")
-    s = (ch.filter("_change_type <> 'delete'")
-         .withColumn("hash_diff", F.sha2(F.concat_ws("|", F.col("ville"), F.col("agence_id").cast("string")), 256))
-         .withColumn("change_date", F.to_date("updated_at")))
-    chemin_dim = chemin("gold", "dim_client")
-
-    # Étape 1 : fermer les versions dont un attribut SUIVI (ville, agence) a changé ;
-    #           mettre à jour sur place les attributs non suivis (nom, e-mail)
-    (DeltaTable.forPath(spark, chemin_dim).alias("t")
-        .merge(s.alias("s"), "t.client_id = s.client_id AND t.est_actuel = 1")
-        .whenMatchedUpdate(condition="t.hash_diff <> s.hash_diff",
-                           set={"date_fin": "s.change_date", "est_actuel": "0"})
-        .whenMatchedUpdate(condition="t.hash_diff = s.hash_diff", set={"nom": "s.nom", "email": "s.email"})
-        .execute())
-    (DeltaTable.forPath(spark, chemin_dim).alias("t")                     # client supprimé en Silver : on ferme sa version
-        .merge(supprimes.alias("d"), "t.client_id = d.client_id AND t.est_actuel = 1")
-        .whenMatchedUpdate(set={"date_fin": "current_date()", "est_actuel": "0"}).execute())
-
-    # Étape 2 : ouvrir une version pour les clients qui n'en ont plus d'actuelle (nouveaux ou tout juste fermés)
-    dim = spark.read.format("delta").load(chemin_dim)
-    ouverts = dim.filter("est_actuel = 1").select("client_id")
-    deja_vus = dim.select("client_id").distinct().withColumn("_deja_vu", F.lit(True))
-    a_ouvrir = s.join(ouverts, "client_id", "left_anti").join(deja_vus, "client_id", "left")
-    base = dim.agg(F.coalesce(F.max("client_sk"), F.lit(0))).first()[0]
-    nouvelles = a_ouvrir.select(
-        (F.lit(base) + F.row_number().over(Window.orderBy("client_id"))).cast("int").alias("client_sk"),
-        "client_id", "nom", "email", "ville", "agence_id",
-        F.when(F.col("_deja_vu").isNull(), F.lit(DATE_DEBUT_INITIALE).cast("date"))
-         .otherwise(F.col("change_date")).alias("date_debut"),
-        F.lit(DATE_FIN_OUVERTE).cast("date").alias("date_fin"),
-        F.lit(1).alias("est_actuel"), "hash_diff").cache()
-    n = nouvelles.count()
-    nouvelles.write.format("delta").mode("append").save(chemin_dim)
+    touches = cdf.select("client_id").distinct()
+    versions = versions_client(spark, touches).cache()
+    # MERGE sur la clé de substitution (déterministe) : une seule opération atomique, rejouable sans effet de bord
+    (DeltaTable.forPath(spark, chemin("gold", "dim_client")).alias("t")
+        .merge(versions.alias("s"), "t.client_sk = s.client_sk")
+        .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute())
     memoriser_version(spark, "client", derniere)
-    print(f"  dim_client   {n} nouvelles versions")
+    print(f"  dim_client   {touches.count()} clients recalculés, {versions.count()} versions écrites")
 
 
 # ------------------------------------------------------------------ dim_contrat (type 1)
@@ -231,6 +250,8 @@ def charger_fait(spark):
     cible = chemin("gold", "fait_sinistre")
     (DeltaTable.forPath(spark, cible).alias("t").merge(fait.alias("s"), "t.sinistre_id = s.sinistre_id")
         .whenMatchedUpdateAll().whenNotMatchedInsertAll().execute())
+    if os.getenv("PANNE_GOLD") == "apres_merge":     # panne simulée pour les tests d'idempotence (tests/test_idempotence.py)
+        raise RuntimeError("Panne simulée : Gold plante après le MERGE, avant de mémoriser les versions")
     # Sinistres qui ont disparu de Silver (suppression à la source) : on les retire aussi de Gold
     supprimes = ids.join(silver_sinistre.select("sinistre_id"), "sinistre_id", "left_anti")
     n_suppr = supprimes.count()

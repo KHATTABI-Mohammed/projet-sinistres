@@ -26,3 +26,4 @@ lakehouse/
 spark-warehouse/
 metastore_db/
 derby.log
+tests/_empreintes/
